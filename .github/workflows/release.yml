@@ -30,7 +30,19 @@ jobs:
           gradle-version: 8.13
 
       - name: Unzip project
-        run: unzip -q LumenPro.zip -d LumenPro
+        run: |
+          ls -la
+          ZIP=$(ls *.zip 2>/dev/null | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "::error::Tidak ada file .zip di root repo. Upload LumenPro.zip ke root repo (halaman utama Code)."
+            exit 1
+          fi
+          unzip -q "$ZIP" -d LumenPro
+          if [ ! -f LumenPro/settings.gradle.kts ]; then
+            echo "::error::settings.gradle.kts tidak ada di root isi zip. Isi zip harus langsung berupa app, build.gradle.kts, dst (bukan di dalam folder lagi)."
+            ls -R LumenPro | head -n 30
+            exit 1
+          fi
 
       - name: Prepare signing key
         env:
@@ -61,7 +73,22 @@ jobs:
 
       - name: Build release APK
         working-directory: LumenPro
-        run: gradle :app:assembleRelease --stacktrace
+        shell: bash
+        run: gradle :app:assembleRelease --stacktrace 2>&1 | tee ../build.log
+
+      - name: Tampilkan error build
+        if: failure()
+        run: |
+          grep -E "^e: " build.log | head -n 8 | while read -r line; do echo "::error::$line"; done || true
+          grep -m 3 -E "What went wrong" -A 4 build.log | while read -r line; do echo "::error::$line"; done || true
+
+      - name: Upload laporan build saat gagal
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
 
       - name: Rename APK
         run: cp LumenPro/app/build/outputs/apk/release/*.apk LumenPro-${{ github.event.inputs.version }}.apk
